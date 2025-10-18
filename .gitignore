@@ -1,0 +1,124 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environment
+venv/
+ENV/
+env/
+.venv
+
+# Jupyter Notebook
+.ipynb_checkpoints
+*-checkpoint.ipynb
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+*.log
+
+# Downloaded Media Files
+*.mp4
+*.mp3
+*.wav
+*.webm
+/tmp/
+temp/
+
+# Model Cache
+models/
+.cache/
+/tmp/hf_cache/
+
+# Generated Reports
+video_analysis_*.md
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment Variables
+.env
+.env.local
+.env.*.local
+
+# Test outputs
+test_output/
+outputs/
+
+# Large data files
+*.tar.gz
+*.zip
+*.rar
+
+# Logs
+logs/
+*.log
+
+# Coverage reports
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+*.cover
+
+# PyTest
+.pytest_cache/
+
+# MyPy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Documentation builds
+docs/_build/
+
+# Development/planning docs (keep only main README)
+GETTING_STARTED.md
+GITHUB_SETUP.md
+ORGANIZATION_SUMMARY.md
+STREAMLIT_UPGRADE_PLAN.md
+SYSTEM_OVERVIEW.md
+TESTING_STREAMLIT.md
+TEST_RESULTS.md
+VIDEO_INTERFACE_DESIGN.md
+old_files/
+
+# Server PIDs
+.server_pids
+
+# Old log files
+fastapi_cpu.log
+fastapi_debug.log
+fastapi_final.log
+fastapi_gpu_debug.log
+streamlit.log
