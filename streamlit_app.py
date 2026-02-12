@@ -108,6 +108,13 @@ with st.sidebar:
     # processing options
     st.subheader("Processing Options")
 
+    analysis_mode = st.radio(
+        "Analysis Mode",
+        ["Transcript Only", "Full Analysis"],
+        index=1,
+        help="Transcript Only: just the audio text. Full Analysis: audio text plus visual description of what is happening."
+    )
+
     transcription_model = st.selectbox(
         "Transcription Model",
         ["Tiny", "Base", "Small", "Medium", "Large"],
@@ -115,27 +122,32 @@ with st.sidebar:
         help="Larger models are more accurate but slower"
     )
 
-    frame_rate = st.slider(
-        "Video Analysis Frame Rate (FPS)",
-        min_value=0.1,
-        max_value=2.0,
-        value=0.5,
-        step=0.1,
-        help="Frames per second to analyze (higher = more detail but slower)"
-    )
+    if analysis_mode == "Full Analysis":
+        frame_rate = st.slider(
+            "Video Analysis Frame Rate (FPS)",
+            min_value=0.1,
+            max_value=2.0,
+            value=0.5,
+            step=0.1,
+            help="Frames per second to analyze (higher = more detail but slower)"
+        )
 
-    enable_ocr = st.checkbox(
-        "Enable OCR for On-Screen Text",
-        value=False,
-        help="Extract text from video frames (slower)"
-    )
+        enable_ocr = st.checkbox(
+            "Enable OCR for On-Screen Text",
+            value=False,
+            help="Extract text from video frames (slower)"
+        )
 
     st.divider()
 
     st.subheader("Display Options")
     auto_refresh = st.checkbox("Auto-Refresh Results", value=True)
-    show_confidence = st.checkbox("Show Confidence Scores", value=True)
-    show_audio_context = st.checkbox("Show Audio Context", value=True)
+    if analysis_mode == "Full Analysis":
+        show_confidence = st.checkbox("Show Confidence Scores", value=True)
+        show_audio_context = st.checkbox("Show Audio Context", value=True)
+    else:
+        show_confidence = False
+        show_audio_context = False
 
 
 # main input
@@ -158,8 +170,9 @@ if url and process_button:
         st.error("Cannot start processing - API not connected")
     else:
         # start processing
+        mode_value = "transcript_only" if analysis_mode == "Transcript Only" else "full_analysis"
         with st.spinner("Starting video processing..."):
-            result = make_api_request("POST", "/process-video", json={"url": url})
+            result = make_api_request("POST", "/process-video", json={"url": url, "mode": mode_value})
 
             if result:
                 st.session_state.job_id = result["video_id"]
@@ -240,12 +253,21 @@ if "job_id" in st.session_state:
             with analysis_col:
                 st.subheader("Analysis")
 
-                tab1, tab2, tab3, tab4 = st.tabs([
-                    "Transcript",
-                    "Visual Analysis",
-                    "Multimodal Summary",
-                    "Export"
-                ])
+                result_mode = result.get("mode", "full_analysis")
+
+                if result_mode == "full_analysis":
+                    tab1, tab2, tab3, tab4 = st.tabs([
+                        "Transcript",
+                        "Visual Analysis",
+                        "Multimodal Summary",
+                        "Export"
+                    ])
+                else:
+                    tab1, tab_summary, tab4 = st.tabs([
+                        "Transcript",
+                        "Summary",
+                        "Export"
+                    ])
 
                 # transcript tab
                 with tab1:
@@ -301,85 +323,110 @@ if "job_id" in st.session_state:
                         else:
                             st.warning("No transcript segments available")
 
-                # visual analysis tab
-                with tab2:
-                    visual_events = result.get("visual_events", [])
+                # visual analysis tab (full_analysis mode only)
+                if result_mode == "full_analysis":
+                    with tab2:
+                        visual_events = result.get("visual_events", [])
 
-                    if visual_events:
-                        st.write(f"**{len(visual_events)} Frames Analyzed**")
+                        if visual_events:
+                            st.write(f"**{len(visual_events)} Frames Analyzed**")
 
-                        # filter by confidence
-                        if show_confidence:
-                            min_confidence = st.slider(
-                                "Minimum Confidence",
-                                0.0, 1.0, 0.0,
-                                key="visual_confidence_filter"
-                            )
+                            # filter by confidence
+                            if show_confidence:
+                                min_confidence = st.slider(
+                                    "Minimum Confidence",
+                                    0.0, 1.0, 0.0,
+                                    key="visual_confidence_filter"
+                                )
+                            else:
+                                min_confidence = 0.0
+
+                            # display visual events
+                            visual_container = st.container(height=500)
+
+                            with visual_container:
+                                for i, event in enumerate(visual_events):
+                                    timestamp = event.get("time", 0)
+                                    caption = event.get("caption", "")
+                                    confidence = event.get("confidence_score", 0.0)
+                                    audio_context = event.get("audio_context", "")
+
+                                    # filter by confidence
+                                    if confidence < min_confidence:
+                                        continue
+
+                                    # display frame info
+                                    st.markdown(f"### Frame at {format_timestamp(timestamp)}")
+
+                                    col_a, col_b = st.columns([3, 1])
+                                    with col_a:
+                                        st.write(f"**Caption:** {caption}")
+                                    with col_b:
+                                        if show_confidence:
+                                            color = get_confidence_color(confidence)
+                                            st.markdown(
+                                                f":{color}[**{confidence:.2%}**]",
+                                                help="Confidence Score"
+                                            )
+
+                                    if show_audio_context and audio_context:
+                                        st.caption(f"Audio Context: {audio_context}")
+
+                                    st.divider()
                         else:
-                            min_confidence = 0.0
+                            if status == "processing":
+                                st.info("Visual analysis will appear here...")
+                            else:
+                                st.warning("No visual analysis available")
 
-                        # display visual events
-                        visual_container = st.container(height=500)
+                    # multimodal summary tab
+                    with tab3:
+                        multimodal_summary = result.get("multimodal_summary", {})
+                        final_summary = result.get("final_summary", {})
 
-                        with visual_container:
-                            for i, event in enumerate(visual_events):
-                                timestamp = event.get("time", 0)
-                                caption = event.get("caption", "")
-                                confidence = event.get("confidence_score", 0.0)
-                                audio_context = event.get("audio_context", "")
+                        if multimodal_summary or final_summary:
+                            # multimodal summary
+                            if multimodal_summary:
+                                st.subheader("Multimodal Summary (Audio + Visual)")
 
-                                # filter by confidence
-                                if confidence < min_confidence:
-                                    continue
+                                short = multimodal_summary.get("multimodal_short", "")
+                                long = multimodal_summary.get("multimodal_long", "")
 
-                                # display frame info
-                                st.markdown(f"### Frame at {format_timestamp(timestamp)}")
+                                if short:
+                                    st.markdown("**Quick Summary**")
+                                    st.info(short)
 
-                                col_a, col_b = st.columns([3, 1])
-                                with col_a:
-                                    st.write(f"**Caption:** {caption}")
-                                with col_b:
-                                    if show_confidence:
-                                        color = get_confidence_color(confidence)
-                                        st.markdown(
-                                            f":{color}[**{confidence:.2%}**]",
-                                            help="Confidence Score"
-                                        )
+                                if long:
+                                    st.markdown("**Detailed Summary**")
+                                    st.write(long)
 
-                                if show_audio_context and audio_context:
-                                    st.caption(f"Audio Context: {audio_context}")
+                            st.divider()
 
-                                st.divider()
-                    else:
-                        if status == "processing":
-                            st.info("Visual analysis will appear here...")
+                            # audio-only summary
+                            if final_summary:
+                                st.subheader("Audio Transcript Summary")
+
+                                short = final_summary.get("summary_short", "")
+                                long = final_summary.get("summary_long", "")
+
+                                if short:
+                                    with st.expander("Short Summary", expanded=True):
+                                        st.write(short)
+
+                                if long:
+                                    with st.expander("Long Summary", expanded=False):
+                                        st.write(long)
                         else:
-                            st.warning("No visual analysis available")
+                            if status == "processing":
+                                st.info("Summaries will appear when processing is complete...")
+                            else:
+                                st.warning("No summaries available")
 
-                # multimodal summary tab
-                with tab3:
-                    multimodal_summary = result.get("multimodal_summary", {})
-                    final_summary = result.get("final_summary", {})
+                # transcript-only summary tab
+                if result_mode == "transcript_only":
+                    with tab_summary:
+                        final_summary = result.get("final_summary", {})
 
-                    if multimodal_summary or final_summary:
-                        # multimodal summary
-                        if multimodal_summary:
-                            st.subheader("Multimodal Summary (Audio + Visual)")
-
-                            short = multimodal_summary.get("multimodal_short", "")
-                            long = multimodal_summary.get("multimodal_long", "")
-
-                            if short:
-                                st.markdown("**Quick Summary**")
-                                st.info(short)
-
-                            if long:
-                                st.markdown("**Detailed Summary**")
-                                st.write(long)
-
-                        st.divider()
-
-                        # audio-only summary
                         if final_summary:
                             st.subheader("Audio Transcript Summary")
 
@@ -387,17 +434,17 @@ if "job_id" in st.session_state:
                             long = final_summary.get("summary_long", "")
 
                             if short:
-                                with st.expander("Short Summary", expanded=True):
-                                    st.write(short)
+                                st.markdown("**Short Summary**")
+                                st.info(short)
 
                             if long:
-                                with st.expander("Long Summary", expanded=False):
-                                    st.write(long)
-                    else:
-                        if status == "processing":
-                            st.info("Summaries will appear when processing is complete...")
+                                st.markdown("**Detailed Summary**")
+                                st.write(long)
                         else:
-                            st.warning("No summaries available")
+                            if status == "processing":
+                                st.info("Summary will appear when processing is complete...")
+                            else:
+                                st.warning("No summary available")
 
                 # export tab
                 with tab4:
@@ -405,6 +452,8 @@ if "job_id" in st.session_state:
 
                     transcript_segments = result.get("transcript_segments", [])
                     visual_events = result.get("visual_events", [])
+                    multimodal_summary = result.get("multimodal_summary", {})
+                    final_summary = result.get("final_summary", {})
 
                     if transcript_segments:
                         # transcript formats
@@ -438,7 +487,7 @@ if "job_id" in st.session_state:
                             use_container_width=True
                         )
 
-                    if visual_events:
+                    if result_mode == "full_analysis" and visual_events:
                         st.markdown("**Visual Analysis**")
 
                         visual_txt = "\n\n".join([
@@ -462,7 +511,7 @@ if "job_id" in st.session_state:
 
                         summary_content = "# Video Analysis Summary\n\n"
 
-                        if multimodal_summary:
+                        if result_mode == "full_analysis" and multimodal_summary:
                             summary_content += "## Multimodal Summary (Audio + Visual)\n\n"
                             if multimodal_summary.get("multimodal_short"):
                                 summary_content += f"**Short:** {multimodal_summary['multimodal_short']}\n\n"

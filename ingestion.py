@@ -183,41 +183,45 @@ def download_video(url: str) -> Optional[str]:
         return None
 
 
-def ingest_video(url: str) -> Optional[Dict]:
+def ingest_video(url: str, download_video_file: bool = True) -> Optional[Dict]:
     """
     main function to ingest a youtube video
-    fetches info and downloads audio and video
-    
+    fetches info and downloads audio (and optionally video)
+
     args:
         url: youtube video url
-        
+        download_video_file: whether to download the video file for visual analysis
+
     returns:
-        dict: video info, audio path, and video path or none if failed
+        dict: video info, audio path, and optionally video path or none if failed
     """
     # validate url first
     if not validate_youtube_url(url):
         print("invalid youtube url")
         return None
-    
+
     # get video info
     video_info = get_video_info(url)
     if not video_info:
         print("failed to get video info")
         return None
-    
+
     # download audio
     audio_path = download_audio(url)
     if not audio_path:
         print("failed to download audio")
         return None
-    
-    # download video
-    video_path = download_video(url)
-    if not video_path:
-        print("failed to download video")
-        return None
-    
-    # add paths to video info
+
     video_info['audio_path'] = audio_path
-    video_info['video_path'] = video_path
+
+    # download video only if needed for visual analysis
+    if download_video_file:
+        video_path = download_video(url)
+        if not video_path:
+            print("failed to download video")
+            return None
+        video_info['video_path'] = video_path
+    else:
+        video_info['video_path'] = None
+
     return video_info

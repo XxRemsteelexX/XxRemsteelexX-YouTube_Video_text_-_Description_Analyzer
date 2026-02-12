@@ -60,6 +60,7 @@ app.add_middleware(
 # pydantic models
 class VideoUrl(BaseModel):
     url: str
+    mode: str = "full_analysis"  # "transcript_only" or "full_analysis"
 
 
 class TranscriptSegment(BaseModel):
@@ -103,8 +104,8 @@ async def process_video(video_url: VideoUrl, background_tasks: BackgroundTasks):
     job_id = str(uuid.uuid4())
     
     # run processing in the background
-    background_tasks.add_task(process_video_background, video_url.url, job_id)
-    
+    background_tasks.add_task(process_video_background, video_url.url, job_id, video_url.mode)
+
     return ProcessResult(
         video_id=job_id,
         title="processing started",
@@ -112,13 +113,14 @@ async def process_video(video_url: VideoUrl, background_tasks: BackgroundTasks):
     )
 
 
-async def process_video_background(url: str, job_id: str):
+async def process_video_background(url: str, job_id: str, mode: str = "full_analysis"):
     """
     background task to process the video
-    
+
     args:
         url: youtube video url
         job_id: unique job identifier
+        mode: processing mode - "transcript_only" or "full_analysis"
     """
     try:
         # initialize storage for this job
@@ -129,59 +131,61 @@ async def process_video_background(url: str, job_id: str):
             "video_info": {}
         }
 
-        # step 1: ingest video
-        video_info = ingest_video(url)
+        # step 1: ingest video (skip video download for transcript-only mode)
+        need_video = (mode == "full_analysis")
+        video_info = ingest_video(url, download_video_file=need_video)
         if not video_info:
             streaming_data[job_id]["status"] = "failed"
             return
 
-        # store video info for later retrieval
+        # store video info and mode for later retrieval
         streaming_data[job_id]["video_info"] = video_info
+        streaming_data[job_id]["mode"] = mode
 
         # save video info to database
         insert_video(video_info)
-        
+
         # step 2: transcribe audio
         audio_path = video_info["audio_path"]
         segments = []
-        
+
         # stream transcription
         for segment in stream_transcript(audio_path):
             segments.append(segment)
             streaming_data[job_id]["transcript_segments"].append(segment)
-            
+
             # save segment to database
             insert_segment(video_info["id"], segment)
-            
+
             # generate live summary every 5 segments
             if len(segments) % 5 == 0:
                 live_summary = generate_live_summary(segments)
                 streaming_data[job_id]["live_summaries"].append(live_summary)
-                
+
             # small delay to simulate streaming
             await asyncio.sleep(0.1)
-            
-        # step 3: run visual analysis
-        video_path = video_info.get("video_path")
-        visual = {}
-        if video_path:
-            vas = VideoAnalysisService()
-            visual = vas.analyze_video(video_path, fps=0.5, do_ocr=False, max_frames=600)
-            # store visual stream in memory
-            streaming_data[job_id]["visual_events"] = visual.get("captions", [])
 
-        # step 4: fuse audio + visual
-        mm = fuse_audio_visual(segments, visual.get("visual_summary", ""))
-        streaming_data[job_id]["multimodal_summary"] = mm
-            
+        # step 3: run visual analysis (only in full_analysis mode)
+        visual = {}
+        if mode == "full_analysis":
+            video_path = video_info.get("video_path")
+            if video_path:
+                vas = VideoAnalysisService()
+                visual = vas.analyze_video(video_path, fps=0.5, do_ocr=False, max_frames=600)
+                streaming_data[job_id]["visual_events"] = visual.get("captions", [])
+
+            # step 4: fuse audio + visual
+            mm = fuse_audio_visual(segments, visual.get("visual_summary", ""))
+            streaming_data[job_id]["multimodal_summary"] = mm
+
         # step 5: generate final summary
         final_summary = finalize_summary(segments)
         streaming_data[job_id]["final_summary"] = final_summary
         streaming_data[job_id]["status"] = "completed"
-        
+
         # save final summary to database
         insert_summary(video_info["id"], final_summary)
-        
+
         # save full transcript as artifact
         transcript_text = "\n".join([seg["text"] for seg in segments])
         insert_artifact(video_info["id"], "transcript", {"text": transcript_text})
@@ -261,6 +265,7 @@ async def get_final_result(job_id: str):
         
     return {
         "status": streaming_data[job_id]["status"],
+        "mode": streaming_data[job_id].get("mode", "full_analysis"),
         "video_info": streaming_data[job_id].get("video_info", {}),
         "final_summary": streaming_data[job_id].get("final_summary", {}),
         "transcript_segments": streaming_data[job_id]["transcript_segments"],
