@@ -41,9 +41,9 @@ if [ "$CONDA_DEFAULT_ENV" != "yt_summary" ]; then
     exit 1
 fi
 
-echo "✓ Environment: $CONDA_DEFAULT_ENV"
-echo "✓ Python: $(which python)"
-echo "✓ Directory: $(pwd)"
+echo "  Environment: $CONDA_DEFAULT_ENV"
+echo "  Python: $(which python)"
+echo "  Directory: $(pwd)"
 echo ""
 
 # Ask which server to start
